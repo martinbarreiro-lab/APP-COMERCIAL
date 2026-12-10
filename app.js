@@ -2183,11 +2183,12 @@ async function cargarProductosPedido(pedidoId) {
   const kgEntregar = kgPedido + kgBonif
 
   el.innerHTML = `<table class="tabla tabla-responsive">
-    <thead><tr><th>Producto</th><th>Cantidad</th><th>Precio unit.</th><th>Subtotal</th></tr></thead>
+    <thead><tr><th>Producto</th><th>Cantidad</th><th>Kg</th><th>Precio unit.</th><th>Subtotal</th></tr></thead>
     <tbody>
       ${items.map(i => `<tr>
         <td data-label="Producto"><b>${i.productos?.descripcion || '-'}</b><br><small>${i.productos?.codigo || ''}</small></td>
         <td data-label="Cantidad">${textoCantidadItem(i)}</td>
+        <td data-label="Kg">${Number(i.kg) > 0 ? Number(i.kg).toLocaleString('es-AR',{maximumFractionDigits:1}) + ' kg' : '-'}</td>
         <td data-label="Precio unit.">$${Number(i.precio_unitario).toLocaleString('es-AR')}</td>
         <td data-label="Subtotal"><b>$${Number(i.subtotal).toLocaleString('es-AR')}</b></td>
       </tr>`).join('')}
@@ -2204,7 +2205,7 @@ async function cargarProductosPedido(pedidoId) {
 }
 
 async function cargarCobrosPedido(pedidoId) {
-  const { data: pedido } = await db.from('pedidos').select('subtotal, descuento, iva_total, iva_rg, total, monto_cobrado, estado_cobro').eq('id', pedidoId).single()
+  const { data: pedido } = await db.from('pedidos').select('subtotal, descuento, iva_total, iva_rg, total, monto_cobrado, estado_cobro, total_kg').eq('id', pedidoId).single()
   const { data: cobros } = await db.from('cobros').select('*').eq('pedido_id', pedidoId).order('created_at')
   const total = Number(pedido?.total || 0)
   const cobrado = Number(pedido?.monto_cobrado || 0)
@@ -2220,6 +2221,7 @@ async function cargarCobrosPedido(pedidoId) {
   // La parte facturada sale del IVA: parteFacturada = iva_total / 0.21
   const parteFacturada = ivaTotal > 0 ? ivaTotal / 0.21 : 0
   const parteRemito = Math.max(neto - parteFacturada, 0)
+  const kgTotal = Number(pedido?.total_kg) || 0
 
   const desgloseEl = document.getElementById('desglose-fiscal-pedido')
   if (desgloseEl) {
@@ -2234,6 +2236,7 @@ async function cargarCobrosPedido(pedidoId) {
         ${ivaTotal > 0 ? `<div class="fiscal-fila"><span>IVA 21% s/factura:</span><span>$${ivaTotal.toLocaleString('es-AR')}</span></div>` : ''}
         ${ivaRG > 0 ? `<div class="fiscal-fila"><span>IVA RG-5329 3% s/factura:</span><span>$${ivaRG.toLocaleString('es-AR')}</span></div>` : ''}
         ${ivaTotal === 0 && parteRemito > 0 ? `<div class="fiscal-fila"><span>Todo Remito (sin IVA)</span><span></span></div>` : ''}
+        ${kgTotal > 0 ? `<div class="fiscal-fila"><span>Total kg:</span><span>${kgTotal.toLocaleString('es-AR',{maximumFractionDigits:1})} kg</span></div>` : ''}
         <div class="fiscal-fila total-fila"><span>TOTAL:</span><span>$${total.toLocaleString('es-AR')}</span></div>
         ${(rolUsuarioActual === 'admin' || rolUsuarioActual === 'empresa') ? `<div style="text-align:right;margin-top:8px"><button onclick="editarTotalPedido('${pedidoId}',${total})" style="background:#fff;border:0.5px solid var(--color-border-tertiary);color:var(--color-marca);border-radius:8px;padding:6px 12px;font-size:12px;cursor:pointer"><i class="ti ti-pencil" aria-hidden="true"></i> Ajustar total</button></div>` : ''}
       </div>`
