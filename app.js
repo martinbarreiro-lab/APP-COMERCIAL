@@ -6180,6 +6180,7 @@ let _repSelNombre = 'Todos'
 let _repData    = []          // datos actuales para exportar
 let _repTitulo  = ''
 let _repSelectorCache = []
+let _pagosVista = 'pendientes'   // 'pendientes' | 'confirmados' (reporte de Pagos)
 
 async function cargarReportes() {
   _repPeriodo = 'mes'; _repTipo = 'cliente'; _repSelId = null; _repSelNombre = 'Todos'
@@ -6225,6 +6226,7 @@ function setRepPeriodo(per) {
 function setRepTipo(tipo) {
   _repTipo = tipo
   _repSelId = null; _repSelNombre = 'Todos'
+  if (tipo === 'pagos') _pagosVista = 'pendientes'
   document.querySelectorAll('.rep-tab-btn').forEach(c => c.classList.toggle('activo', c.dataset.rep === tipo))
   // El selector individual solo aplica a cliente y vendedor
   const wrap = document.getElementById('rep-selector-wrap')
@@ -6281,6 +6283,7 @@ async function cargarReporte() {
     else if (_repTipo === 'vendedor')  await reporteVendedor(desde, hasta)
     else if (_repTipo === 'productos') await reporteProductos(desde, hasta)
     else if (_repTipo === 'cobranzas') await reporteCobranzas(desde, hasta)
+    else if (_repTipo === 'pagos')     await reportePagos(desde, hasta)
     else if (_repTipo === 'evolucion') await reporteEvolucion(desde, hasta)
     else if (_repTipo === 'deuda')     await reporteDeudaAntiguedad(desde, hasta)
     else if (_repTipo === 'inactivos') await reporteClientesInactivos(desde, hasta)
@@ -6613,6 +6616,77 @@ async function reporteCobranzas(desde, hasta) {
         </div>
         <div class="rep-fila-monto">${fmtM(v)}</div>
       </div>`).join('')}`
+}
+
+// ── REPORTE DE PAGOS (con confirmación de la empresa) ──
+function setPagosVista(v) {
+  _pagosVista = v
+  cargarReporte()
+}
+
+async function confirmarIngresoPago(cobroId) {
+  if (!await confirmar('¿Confirmar el ingreso de este pago? Quedará marcado como visto por la empresa y no vuelve a aparecer en pendientes.', 'Confirmar ingreso')) return
+  const { error } = await db.from('cobros').update({
+    confirmado_empresa: true,
+    fecha_confirmado: new Date().toISOString(),
+    confirmado_por: usuarioActual?.id || null
+  }).eq('id', cobroId)
+  if (error) { avisar('No se pudo confirmar el pago'); return }
+  await cargarReporte()
+}
+
+async function reportePagos(desde, hasta) {
+  const puedeConfirmar = rolUsuarioActual === 'admin' || rolUsuarioActual === 'empresa'
+  const verConfirmados = _pagosVista === 'confirmados'
+
+  let q = db.from('cobros')
+    .select('id, monto, medio_pago, fecha_cobro, created_at, confirmado_empresa, fecha_confirmado, vendedor_id, pedidos(numero, clientes(razon_social))')
+    .eq('confirmado_empresa', verConfirmados)
+    .order('fecha_cobro', { ascending: false })
+  // Pendientes: se muestran TODOS (sin importar el período). Confirmados: del período elegido.
+  if (verConfirmados) q = q.gte('created_at', desde).lte('created_at', hasta)
+  q = await aplicarFiltroVendedorReporte(q)
+  const { data: cobros } = await q
+
+  const lista = cobros || []
+  const total = lista.reduce((s,c)=>s+Number(c.monto||0),0)
+  const iconos = { efectivo:'<i class="ti ti-cash" aria-hidden="true"></i>', transferencia:'<i class="ti ti-building-bank" aria-hidden="true"></i>', cheque:'<i class="ti ti-receipt" aria-hidden="true"></i>', echeq:'<i class="ti ti-device-mobile" aria-hidden="true"></i>' }
+
+  _repData = lista.map(c => ({
+    Fecha: formatFecha(c.fecha_cobro || c.created_at),
+    Pedido: '#' + (c.pedidos?.numero ?? '-'),
+    Cliente: c.pedidos?.clientes?.razon_social || '-',
+    Medio: labelMedio(c.medio_pago),
+    Monto: Number(c.monto||0),
+    Estado: verConfirmados ? 'Confirmado' : 'Pendiente'
+  }))
+  _repTitulo = verConfirmados ? 'Pagos confirmados' : 'Pagos pendientes de confirmar'
+
+  const chip = (v, txt) => `<button onclick="setPagosVista('${v}')" style="flex:1;padding:8px;border-radius:8px;border:1px solid ${_pagosVista===v?'var(--color-marca)':'var(--color-border-secondary)'};background:${_pagosVista===v?'var(--color-marca)':'#fff'};color:${_pagosVista===v?'#fff':'var(--color-text-secondary)'};font-size:13px;font-weight:600;cursor:pointer">${txt}</button>`
+
+  const filas = lista.map(c => `
+    <div class="rep-fila" style="align-items:center">
+      <div class="rep-fila-info">
+        <div class="rep-fila-nombre">${iconos[c.medio_pago]||'•'} ${c.pedidos?.clientes?.razon_social || '-'} <span style="color:var(--color-text-tertiary);font-weight:400">· Pedido #${c.pedidos?.numero ?? '-'}</span></div>
+        <div style="font-size:12px;color:var(--color-text-tertiary);margin-top:2px">${formatFecha(c.fecha_cobro || c.created_at)} · ${labelMedio(c.medio_pago)}${verConfirmados && c.fecha_confirmado ? ' · <i class="ti ti-check" aria-hidden="true"></i> confirmado ' + formatFecha(c.fecha_confirmado) : ''}</div>
+      </div>
+      <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:4px">
+        <div class="rep-fila-monto">${fmtM(Number(c.monto||0))}</div>
+        ${!verConfirmados && puedeConfirmar ? `<button onclick="confirmarIngresoPago('${c.id}')" style="background:#1d9e75;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:600;cursor:pointer"><i class="ti ti-check" aria-hidden="true"></i> Confirmar ingreso</button>` : ''}
+      </div>
+    </div>`).join('')
+
+  document.getElementById('rep-contenido').innerHTML = `
+    <div style="display:flex;gap:8px;margin-bottom:12px">
+      ${chip('pendientes','Pendientes de confirmar')}
+      ${chip('confirmados','Confirmados')}
+    </div>
+    <div class="rep-resumen">
+      <div><div class="rep-resumen-l">${verConfirmados?'Total confirmado':'Total pendiente'}</div><div class="rep-resumen-v">${fmtM(total)}</div></div>
+      <div style="text-align:right"><div class="rep-resumen-l">Pagos</div><div class="rep-resumen-v" style="font-size:15px">${lista.length}</div></div>
+    </div>
+    <div class="rep-subtitulo">${verConfirmados ? 'CONFIRMADOS EN EL PERÍODO' : 'PENDIENTES (TODOS)'}</div>
+    ${lista.length === 0 ? `<p class="vacio">${verConfirmados ? 'Sin pagos confirmados en el período' : '¡Todo confirmado! No hay pagos pendientes'}</p>` : filas}`
 }
 
 // ── REPORTE PEDIDOS POR ESTADO ──
