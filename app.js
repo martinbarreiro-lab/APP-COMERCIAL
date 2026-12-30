@@ -6635,12 +6635,45 @@ async function confirmarIngresoPago(cobroId) {
   await cargarReporte()
 }
 
+async function togglePagoDetalle(cobroId, pedidoId, fotoUrl) {
+  const cont = document.getElementById('pago-det-' + cobroId)
+  if (!cont) return
+  if (cont.dataset.open === '1') { cont.innerHTML = ''; cont.dataset.open = '0'; return }
+  cont.dataset.open = '1'
+  cont.innerHTML = '<p style="font-size:12px;color:var(--color-text-tertiary);padding:8px 2px">Cargando comprobantes...</p>'
+
+  const { data: docs } = await db.from('documentos_pedido')
+    .select('tipo, archivo_url, nota').eq('pedido_id', pedidoId).order('created_at')
+
+  const miniatura = (url, label) => {
+    const esImg = /\.(jpg|jpeg|png|gif|webp)(\?|$)/i.test(url)
+    return `<div style="display:flex;flex-direction:column;align-items:center;gap:4px;width:84px">
+      ${esImg
+        ? `<img src="${url}" onclick="abrirFotoProblema('${url}')" style="width:84px;height:84px;object-fit:cover;border-radius:10px;cursor:zoom-in;border:1px solid var(--color-border-secondary)">`
+        : `<div onclick="abrirFotoProblema('${url}')" style="width:84px;height:84px;border-radius:10px;cursor:pointer;border:1px solid var(--color-border-secondary);display:flex;align-items:center;justify-content:center;background:var(--color-fondo-secundario)"><i class="ti ti-file-text" style="font-size:28px;color:var(--color-marca)"></i></div>`}
+      <span style="font-size:11px;color:var(--color-text-tertiary);text-align:center;line-height:1.2">${label}</span>
+    </div>`
+  }
+
+  const comprobantePago = fotoUrl ? miniatura(fotoUrl, 'Comprobante del pago') : ''
+  const docsPedido = (docs || []).map(d => miniatura(d.archivo_url, labelTipoDoc(d.tipo) + (d.nota ? ' · ' + d.nota : ''))).join('')
+  const hayAlgo = comprobantePago || docsPedido
+
+  cont.innerHTML = `
+    <div style="background:var(--color-fondo-secundario);border-radius:10px;padding:12px;margin:4px 0 10px">
+      ${!hayAlgo ? '<p style="font-size:12px;color:var(--color-text-tertiary);margin:0">Este pago no tiene comprobantes ni documentos cargados.</p>' : `
+        ${comprobantePago ? `<div style="font-size:11px;font-weight:600;color:var(--color-text-secondary);margin-bottom:6px;letter-spacing:.5px">PAGO</div><div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:${docsPedido?'12px':'0'}">${comprobantePago}</div>` : ''}
+        ${docsPedido ? `<div style="font-size:11px;font-weight:600;color:var(--color-text-secondary);margin-bottom:6px;letter-spacing:.5px">FACTURA / REMITO DEL PEDIDO</div><div style="display:flex;gap:10px;flex-wrap:wrap">${docsPedido}</div>` : ''}
+      `}
+    </div>`
+}
+
 async function reportePagos(desde, hasta) {
   const puedeConfirmar = rolUsuarioActual === 'admin' || rolUsuarioActual === 'empresa'
   const verConfirmados = _pagosVista === 'confirmados'
 
   let q = db.from('cobros')
-    .select('id, monto, medio_pago, fecha_cobro, created_at, confirmado_empresa, fecha_confirmado, vendedor_id, pedidos(numero, clientes(razon_social))')
+    .select('id, pedido_id, monto, medio_pago, fecha_cobro, created_at, confirmado_empresa, fecha_confirmado, foto_url, vendedor_id, pedidos(numero, clientes(razon_social))')
     .eq('confirmado_empresa', verConfirmados)
     .order('fecha_cobro', { ascending: false })
   // Pendientes: se muestran TODOS (sin importar el período). Confirmados: del período elegido.
@@ -6665,15 +6698,18 @@ async function reportePagos(desde, hasta) {
   const chip = (v, txt) => `<button onclick="setPagosVista('${v}')" style="flex:1;padding:8px;border-radius:8px;border:1px solid ${_pagosVista===v?'var(--color-marca)':'var(--color-border-secondary)'};background:${_pagosVista===v?'var(--color-marca)':'#fff'};color:${_pagosVista===v?'#fff':'var(--color-text-secondary)'};font-size:13px;font-weight:600;cursor:pointer">${txt}</button>`
 
   const filas = lista.map(c => `
-    <div class="rep-fila" style="align-items:center">
-      <div class="rep-fila-info">
-        <div class="rep-fila-nombre">${iconos[c.medio_pago]||'•'} ${c.pedidos?.clientes?.razon_social || '-'} <span style="color:var(--color-text-tertiary);font-weight:400">· Pedido #${c.pedidos?.numero ?? '-'}</span></div>
-        <div style="font-size:12px;color:var(--color-text-tertiary);margin-top:2px">${formatFecha(c.fecha_cobro || c.created_at)} · ${labelMedio(c.medio_pago)}${verConfirmados && c.fecha_confirmado ? ' · <i class="ti ti-check" aria-hidden="true"></i> confirmado ' + formatFecha(c.fecha_confirmado) : ''}</div>
+    <div style="border-bottom:1px solid var(--color-border-tertiary)">
+      <div class="rep-fila" style="align-items:center;border-bottom:none;cursor:pointer" onclick="togglePagoDetalle('${c.id}','${c.pedido_id}','${c.foto_url||''}')">
+        <div class="rep-fila-info">
+          <div class="rep-fila-nombre">${iconos[c.medio_pago]||'•'} ${c.pedidos?.clientes?.razon_social || '-'} <span style="color:var(--color-text-tertiary);font-weight:400">· Pedido #${c.pedidos?.numero ?? '-'}</span></div>
+          <div style="font-size:12px;color:var(--color-text-tertiary);margin-top:2px">${formatFecha(c.fecha_cobro || c.created_at)} · ${labelMedio(c.medio_pago)}${verConfirmados && c.fecha_confirmado ? ' · <i class="ti ti-check" aria-hidden="true"></i> confirmado ' + formatFecha(c.fecha_confirmado) : ''} · <span style="color:var(--color-marca)"><i class="ti ti-photo" aria-hidden="true"></i> ver comprobantes</span></div>
+        </div>
+        <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:4px">
+          <div class="rep-fila-monto">${fmtM(Number(c.monto||0))}</div>
+          ${!verConfirmados && puedeConfirmar ? `<button onclick="event.stopPropagation();confirmarIngresoPago('${c.id}')" style="background:#1d9e75;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:600;cursor:pointer"><i class="ti ti-check" aria-hidden="true"></i> Confirmar ingreso</button>` : ''}
+        </div>
       </div>
-      <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:4px">
-        <div class="rep-fila-monto">${fmtM(Number(c.monto||0))}</div>
-        ${!verConfirmados && puedeConfirmar ? `<button onclick="confirmarIngresoPago('${c.id}')" style="background:#1d9e75;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:600;cursor:pointer"><i class="ti ti-check" aria-hidden="true"></i> Confirmar ingreso</button>` : ''}
-      </div>
+      <div id="pago-det-${c.id}" data-open="0" style="padding:0 2px"></div>
     </div>`).join('')
 
   document.getElementById('rep-contenido').innerHTML = `
