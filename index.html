@@ -191,7 +191,7 @@
             <div id="pedidos-todos-wrap">
             <!-- Filtros -->
             <div class="filtros-pedidos" id="filtros-pedidos-bar">
-              <input type="search" id="buscador-pedidos" placeholder="🔍 N° pedido, factura o remito" oninput="aplicarBusquedaPedidos()" autocomplete="off" style="flex:1;min-width:200px;padding:9px 14px;border:1px solid #ddd;border-radius:8px;font-size:14px;outline:none">
+              <input type="search" id="buscador-pedidos" placeholder="🔍  Buscar por N° de pedido, factura o remito" oninput="aplicarBusquedaPedidos()" autocomplete="off" style="flex:1 1 100%;width:100%;padding:12px 16px;margin-bottom:6px;border:1.5px solid var(--color-marca);border-radius:10px;font-size:15px;outline:none;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,0.07)">
               <div style="position:relative;flex:1;min-width:200px">
                 <div id="filtro-cliente-display"
                   onclick="toggleFiltroClientes()"
@@ -349,7 +349,7 @@
               <button id="cob-btn-todos"     onclick="setCobEstado('todos')"     class="cob-filtro-btn activo">Todos</button>
             </div>
 
-            <input type="search" id="buscador-cobranza" placeholder="🔍 N° pedido, factura o remito" oninput="aplicarBusquedaCobranza()" autocomplete="off" style="flex:1;min-width:180px;padding:8px 14px;border:0.5px solid var(--color-border-tertiary);border-radius:8px;font-size:13px;outline:none;background:var(--color-background-primary)">
+            <input type="search" id="buscador-cobranza" placeholder="🔍  Buscar por N° de pedido, factura o remito" oninput="aplicarBusquedaCobranza()" autocomplete="off" style="flex:1 1 100%;width:100%;padding:12px 16px;margin-bottom:6px;border:1.5px solid var(--color-marca);border-radius:10px;font-size:15px;outline:none;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,0.07)">
             <button onclick="exportarCobranza()" class="btn-secundario" style="margin-left:auto">
               <i class="ti ti-download" aria-hidden="true"></i> Exportar
             </button>
@@ -1015,6 +1015,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=89"></script>
+  <script src="app.js?v=90"></script>
 </body>
 </html>
