@@ -2706,6 +2706,7 @@ async function guardarCobroSplit() {
   }
   if (items.length === 0) { avisar('Marcá al menos una parte y poné el monto'); return }
 
+  try {
   const notaGral = document.getElementById('cobro-nota-split')?.value.trim() || ''
   const { data: pedido } = await db.from('pedidos').select('total, monto_cobrado').eq('id', pedidoActualId).single()
   let nuevoMonto = Number(pedido.monto_cobrado)
@@ -2738,6 +2739,9 @@ async function guardarCobroSplit() {
   await db.from('pedidos').update(upd).eq('id', pedidoActualId)
   cancelarAgregarCobro()
   await abrirPedido(pedidoActualId)
+  } catch (e) {
+    avisar('No se pudo registrar el cobro: ' + (e && e.message ? e.message : e))
+  }
 }
 
 async function guardarCobro() {
