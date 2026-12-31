@@ -2618,10 +2618,11 @@ async function recalcularVencimientoPedido(pedidoId) {
   await db.from('pedidos').update({ fecha_vencimiento_cobro: candidatos[0] }).eq('id', pedidoId)
 }
 
-// Desde la lista de Cobranza: abre el pedido y despliega el cobro con split
+// Desde la lista de Cobranza: abre el pedido (en su sección) y despliega el cobro con split
 async function irACobrarPedido(id) {
-  await abrirPedido(id)
-  await abrirAgregarCobro()
+  mostrarSeccion('pedidos')        // pasar a la sección Pedidos para que el detalle se vea
+  await abrirPedido(id)            // abrir el detalle del pedido
+  await abrirAgregarCobro()        // desplegar el cobro con split
   const f = document.getElementById('form-agregar-cobro')
   if (f) f.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }
