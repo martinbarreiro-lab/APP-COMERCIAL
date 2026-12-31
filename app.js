@@ -2618,6 +2618,14 @@ async function recalcularVencimientoPedido(pedidoId) {
   await db.from('pedidos').update({ fecha_vencimiento_cobro: candidatos[0] }).eq('id', pedidoId)
 }
 
+// Desde la lista de Cobranza: abre el pedido y despliega el cobro con split
+async function irACobrarPedido(id) {
+  await abrirPedido(id)
+  await abrirAgregarCobro()
+  const f = document.getElementById('form-agregar-cobro')
+  if (f) f.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
+
 async function abrirAgregarCobro() {
   const cont = document.getElementById('form-agregar-cobro')
   cont.style.display = 'block'
@@ -4806,7 +4814,7 @@ function renderCobCard(p, hoy, esAdmin, esCobrado = false) {
               <i class="ti ti-clock" aria-hidden="true"></i> Esperando factura
             </div>`
           ) : `
-            <button onclick="event.stopPropagation(); abrirModalCobro('${p.id}', '${(p.clientes?.razon_social || '').replace(/'/g,"\\'")}', ${pendiente})" class="btn-cobrar">
+            <button onclick="event.stopPropagation(); irACobrarPedido('${p.id}')" class="btn-cobrar">
               <i class="ti ti-cash" aria-hidden="true"></i> Cobrar
             </button>`) : `<button onclick="descargarPDF('${p.id}')" class="btn-secundario" style="font-size:12px;padding:6px 12px">
             <i class="ti ti-file-download" aria-hidden="true"></i> PDF
@@ -5201,7 +5209,7 @@ async function abrirDetalleCob(pedidoId) {
     } else {
       // Admin/vendedor: registrar cobro
       btnEl.innerHTML = `
-        <button onclick="cerrarDetalleCob(); abrirModalCobro('${pedidoId}', '${(c?.razon_social || '').replace(/'/g,"\\'")}', ${pendiente})"
+        <button onclick="cerrarDetalleCob(); irACobrarPedido('${pedidoId}')"
           class="btn-cobrar" style="width:100%;justify-content:center;padding:14px">
           <i class="ti ti-cash" aria-hidden="true"></i> Registrar cobro ($${pendiente.toLocaleString('es-AR')} pendiente)
         </button>`
