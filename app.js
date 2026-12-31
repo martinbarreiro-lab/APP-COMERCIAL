@@ -2627,19 +2627,14 @@ async function irACobrarPedido(id) {
   if (f) f.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }
 
-async function abrirAgregarCobro() {
-  const cont = document.getElementById('form-agregar-cobro')
-  cont.style.display = 'block'
-  cont.innerHTML = '<p class="vacio" style="padding:10px">Cargando...</p>'
+let _cobroModalAbierto = false
 
-  const { data: p } = await db.from('pedidos').select('total, monto_cobrado, iva_total, iva_rg').eq('id', pedidoActualId).single()
-  const { data: cobros } = await db.from('cobros').select('monto, nota').eq('pedido_id', pedidoActualId)
+// Construye el HTML del formulario de cobro con split (se usa inline y en el modal)
+function _splitFormHTML(p, cobros, cancelOnclick) {
   const total = Number(p.total), ivaTotal = Number(p.iva_total || 0), ivaRG = Number(p.iva_rg || 0)
   const parteFac = ivaTotal > 0 ? Math.round(ivaTotal / 0.21 + ivaTotal + ivaRG) : 0
   const parteRem = Math.max(Math.round(total - parteFac), 0)
   const esMixto = parteFac > 0 && parteRem > 0
-
-  // Cuánto ya se cobró de cada parte (por la nota del cobro)
   let cobRem = 0, cobFac = 0
   for (const c of (cobros || [])) {
     const n = (c.nota || '').toLowerCase()
@@ -2649,14 +2644,12 @@ async function abrirAgregarCobro() {
   const pendRem = Math.max(parteRem - cobRem, 0)
   const pendFac = Math.max(parteFac - cobFac, 0)
   const pendiente = Math.max(total - Number(p.monto_cobrado || 0), 0)
-
   const selMedio = (def) => `<select class="pc-medio">
       <option value="efectivo" ${def==='efectivo'?'selected':''}>💵 Efectivo</option>
       <option value="transferencia" ${def==='transferencia'?'selected':''}>🏦 Transferencia</option>
       <option value="cheque" ${def==='cheque'?'selected':''}>📋 Cheque</option>
       <option value="echeq" ${def==='echeq'?'selected':''}>📱 Echeq</option>
     </select>`
-
   const bloque = (key, titulo, montoPre, medioDef, conCheck) => `
     <div class="parte-cobro" data-parte="${key}" style="border:0.5px solid var(--color-border-tertiary);border-radius:10px;padding:12px;margin-bottom:10px">
       ${conCheck ? `<label style="display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:10px;cursor:pointer"><input type="checkbox" class="pc-check" checked> ${titulo}</label>` : `<div style="font-weight:600;margin-bottom:10px">${titulo}</div>`}
@@ -2667,19 +2660,18 @@ async function abrirAgregarCobro() {
         <div class="campo"><label>Comprobante (foto)</label><input type="file" class="pc-foto" accept="image/*"></div>
       </div>
     </div>`
-
   const bloques = esMixto
     ? `<div style="font-size:12px;color:var(--color-text-tertiary);margin-bottom:8px">Pedido mixto — cobrá cada parte con su forma de pago. Destildá la que no cobres ahora.</div>
        ${bloque('remito','💵 Parte remito (efectivo)', pendRem, 'efectivo', true)}
        ${bloque('factura','🏦 Parte factura (transferencia)', pendFac, 'transferencia', true)}`
     : bloque('unico', 'Cobro', pendiente, 'efectivo', false)
-
-  cont.innerHTML = `
+  return `
     ${bloques}
-    <div class="campo"><label>Nota (opcional)</label><input type="text" id="cobro-nota-split" placeholder="Referencia, banco..."></div>
-    <div class="form-botones"><button class="btn-cancelar" onclick="cancelarAgregarCobro()">Cancelar</button><button class="btn-guardar-inline" onclick="guardarCobroSplit()">✅ Registrar cobro</button></div>`
+    <div class="campo"><label>Nota (opcional)</label><input type="text" class="cobro-nota-split" placeholder="Referencia, banco..."></div>
+    <div class="form-botones"><button class="btn-cancelar" onclick="${cancelOnclick}">Cancelar</button><button class="btn-guardar-inline" onclick="guardarCobroSplit()">✅ Registrar cobro</button></div>`
+}
 
-  // Wiring: toggle cuerpo con el check, y campo cheque según medio
+function _wireSplit(cont) {
   cont.querySelectorAll('.parte-cobro').forEach(el => {
     const check = el.querySelector('.pc-check')
     const body  = el.querySelector('.pc-body')
@@ -2689,11 +2681,40 @@ async function abrirAgregarCobro() {
     medio.onchange = () => { cheq.style.display = (medio.value === 'cheque' || medio.value === 'echeq') ? 'block' : 'none' }
   })
 }
+
+// Cobro en modal (desde la lista de Cobranza): aparece un cuadro en el mismo lugar
+async function abrirCobroModal(pedidoId) {
+  pedidoActualId = pedidoId
+  _cobroModalAbierto = true
+  const modal = document.getElementById('modal-cobro-split')
+  const body  = document.getElementById('mcs-body')
+  modal.style.display = 'flex'
+  body.innerHTML = '<p class="vacio" style="padding:10px">Cargando...</p>'
+  const { data: p } = await db.from('pedidos').select('total, monto_cobrado, iva_total, iva_rg, clientes(razon_social)').eq('id', pedidoId).single()
+  const { data: cobros } = await db.from('cobros').select('monto, nota').eq('pedido_id', pedidoId)
+  document.getElementById('mcs-titulo').textContent = 'Cobrar — ' + (p.clientes?.razon_social || 'Pedido')
+  body.innerHTML = _splitFormHTML(p, cobros, 'cerrarCobroModal()')
+  _wireSplit(body)
+}
+function cerrarCobroModal() { const m = document.getElementById('modal-cobro-split'); if (m) m.style.display = 'none'; _cobroModalAbierto = false }
+
+// Cobro inline (dentro del detalle del pedido, botón "+ Agregar cobro")
+async function abrirAgregarCobro() {
+  const cont = document.getElementById('form-agregar-cobro')
+  cont.style.display = 'block'
+  cont.innerHTML = '<p class="vacio" style="padding:10px">Cargando...</p>'
+  _cobroModalAbierto = false
+  const { data: p } = await db.from('pedidos').select('total, monto_cobrado, iva_total, iva_rg').eq('id', pedidoActualId).single()
+  const { data: cobros } = await db.from('cobros').select('monto, nota').eq('pedido_id', pedidoActualId)
+  cont.innerHTML = _splitFormHTML(p, cobros, 'cancelarAgregarCobro()')
+  _wireSplit(cont)
+}
 function cancelarAgregarCobro() { const c = document.getElementById('form-agregar-cobro'); c.style.display = 'none' }
 
 async function guardarCobroSplit() {
+  const scope = _cobroModalAbierto ? document.getElementById('modal-cobro-split') : document.getElementById('form-agregar-cobro')
   const items = []
-  for (const el of document.querySelectorAll('.parte-cobro')) {
+  for (const el of scope.querySelectorAll('.parte-cobro')) {
     const check = el.querySelector('.pc-check')
     if (check && !check.checked) continue
     const monto = parseFloat(el.querySelector('.pc-monto').value)
@@ -2708,7 +2729,7 @@ async function guardarCobroSplit() {
   if (items.length === 0) { avisar('Marcá al menos una parte y poné el monto'); return }
 
   try {
-  const notaGral = document.getElementById('cobro-nota-split')?.value.trim() || ''
+  const notaGral = scope.querySelector('.cobro-nota-split')?.value.trim() || ''
   const { data: pedido } = await db.from('pedidos').select('total, monto_cobrado').eq('id', pedidoActualId).single()
   let nuevoMonto = Number(pedido.monto_cobrado)
   const estadoMap = { efectivo:'cobrado_efectivo', transferencia:'cobrado_transferencia', cheque:'cobrado_cheque', echeq:'cobrado_cheque' }
@@ -2738,8 +2759,14 @@ async function guardarCobroSplit() {
   const upd = { monto_cobrado: nuevoMonto, estado_cobro: estadoPedido }
   if (pagoCompleto) upd.etapa = 'cobrado'
   await db.from('pedidos').update(upd).eq('id', pedidoActualId)
-  cancelarAgregarCobro()
-  await abrirPedido(pedidoActualId)
+  if (_cobroModalAbierto) {
+    cerrarCobroModal()
+    avisar('Cobro registrado ✓')
+    if (typeof cargarCobranza === 'function') cargarCobranza()
+  } else {
+    cancelarAgregarCobro()
+    await abrirPedido(pedidoActualId)
+  }
   } catch (e) {
     avisar('No se pudo registrar el cobro: ' + (e && e.message ? e.message : e))
   }
@@ -4819,7 +4846,7 @@ function renderCobCard(p, hoy, esAdmin, esCobrado = false) {
               <i class="ti ti-clock" aria-hidden="true"></i> Esperando factura
             </div>`
           ) : `
-            <button onclick="event.stopPropagation(); irACobrarPedido('${p.id}')" class="btn-cobrar">
+            <button onclick="event.stopPropagation(); abrirCobroModal('${p.id}')" class="btn-cobrar">
               <i class="ti ti-cash" aria-hidden="true"></i> Cobrar
             </button>`) : `<button onclick="descargarPDF('${p.id}')" class="btn-secundario" style="font-size:12px;padding:6px 12px">
             <i class="ti ti-file-download" aria-hidden="true"></i> PDF
@@ -5214,7 +5241,7 @@ async function abrirDetalleCob(pedidoId) {
     } else {
       // Admin/vendedor: registrar cobro
       btnEl.innerHTML = `
-        <button onclick="cerrarDetalleCob(); irACobrarPedido('${pedidoId}')"
+        <button onclick="abrirCobroModal('${pedidoId}')"
           class="btn-cobrar" style="width:100%;justify-content:center;padding:14px">
           <i class="ti ti-cash" aria-hidden="true"></i> Registrar cobro ($${pendiente.toLocaleString('es-AR')} pendiente)
         </button>`
