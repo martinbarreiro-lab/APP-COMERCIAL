@@ -2618,14 +2618,119 @@ async function recalcularVencimientoPedido(pedidoId) {
   await db.from('pedidos').update({ fecha_vencimiento_cobro: candidatos[0] }).eq('id', pedidoId)
 }
 
-function abrirAgregarCobro() {
-  document.getElementById('form-agregar-cobro').style.display = 'block'
-  document.getElementById('cobro-medio').onchange = function() {
-    const es = this.value === 'cheque' || this.value === 'echeq'
-    document.getElementById('campo-fecha-cheque').style.display = es ? 'block' : 'none'
+async function abrirAgregarCobro() {
+  const cont = document.getElementById('form-agregar-cobro')
+  cont.style.display = 'block'
+  cont.innerHTML = '<p class="vacio" style="padding:10px">Cargando...</p>'
+
+  const { data: p } = await db.from('pedidos').select('total, monto_cobrado, iva_total, iva_rg').eq('id', pedidoActualId).single()
+  const { data: cobros } = await db.from('cobros').select('monto, nota').eq('pedido_id', pedidoActualId)
+  const total = Number(p.total), ivaTotal = Number(p.iva_total || 0), ivaRG = Number(p.iva_rg || 0)
+  const parteFac = ivaTotal > 0 ? Math.round(ivaTotal / 0.21 + ivaTotal + ivaRG) : 0
+  const parteRem = Math.max(Math.round(total - parteFac), 0)
+  const esMixto = parteFac > 0 && parteRem > 0
+
+  // Cuánto ya se cobró de cada parte (por la nota del cobro)
+  let cobRem = 0, cobFac = 0
+  for (const c of (cobros || [])) {
+    const n = (c.nota || '').toLowerCase()
+    if (n.includes('remito')) cobRem += Number(c.monto)
+    else if (n.includes('factura')) cobFac += Number(c.monto)
   }
+  const pendRem = Math.max(parteRem - cobRem, 0)
+  const pendFac = Math.max(parteFac - cobFac, 0)
+  const pendiente = Math.max(total - Number(p.monto_cobrado || 0), 0)
+
+  const selMedio = (def) => `<select class="pc-medio">
+      <option value="efectivo" ${def==='efectivo'?'selected':''}>💵 Efectivo</option>
+      <option value="transferencia" ${def==='transferencia'?'selected':''}>🏦 Transferencia</option>
+      <option value="cheque" ${def==='cheque'?'selected':''}>📋 Cheque</option>
+      <option value="echeq" ${def==='echeq'?'selected':''}>📱 Echeq</option>
+    </select>`
+
+  const bloque = (key, titulo, montoPre, medioDef, conCheck) => `
+    <div class="parte-cobro" data-parte="${key}" style="border:0.5px solid var(--color-border-tertiary);border-radius:10px;padding:12px;margin-bottom:10px">
+      ${conCheck ? `<label style="display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:10px;cursor:pointer"><input type="checkbox" class="pc-check" checked> ${titulo}</label>` : `<div style="font-weight:600;margin-bottom:10px">${titulo}</div>`}
+      <div class="pc-body" style="display:flex;flex-direction:column;gap:8px">
+        <div class="campo"><label>Monto</label><div class="input-con-sufijo"><span>$</span><input type="number" class="pc-monto" value="${montoPre}"></div></div>
+        <div class="campo"><label>Forma de pago</label>${selMedio(medioDef)}</div>
+        <div class="campo pc-cheque" style="display:none"><label>Vencimiento del cheque</label><input type="date" class="pc-fecha-cheque"></div>
+        <div class="campo"><label>Comprobante (foto)</label><input type="file" class="pc-foto" accept="image/*"></div>
+      </div>
+    </div>`
+
+  const bloques = esMixto
+    ? `<div style="font-size:12px;color:var(--color-text-tertiary);margin-bottom:8px">Pedido mixto — cobrá cada parte con su forma de pago. Destildá la que no cobres ahora.</div>
+       ${bloque('remito','💵 Parte remito (efectivo)', pendRem, 'efectivo', true)}
+       ${bloque('factura','🏦 Parte factura (transferencia)', pendFac, 'transferencia', true)}`
+    : bloque('unico', 'Cobro', pendiente, 'efectivo', false)
+
+  cont.innerHTML = `
+    ${bloques}
+    <div class="campo"><label>Nota (opcional)</label><input type="text" id="cobro-nota-split" placeholder="Referencia, banco..."></div>
+    <div class="form-botones"><button class="btn-cancelar" onclick="cancelarAgregarCobro()">Cancelar</button><button class="btn-guardar-inline" onclick="guardarCobroSplit()">✅ Registrar cobro</button></div>`
+
+  // Wiring: toggle cuerpo con el check, y campo cheque según medio
+  cont.querySelectorAll('.parte-cobro').forEach(el => {
+    const check = el.querySelector('.pc-check')
+    const body  = el.querySelector('.pc-body')
+    if (check) check.onchange = () => { body.style.opacity = check.checked ? '1' : '0.4'; body.querySelectorAll('input,select').forEach(i => i.disabled = !check.checked) }
+    const medio = el.querySelector('.pc-medio')
+    const cheq  = el.querySelector('.pc-cheque')
+    medio.onchange = () => { cheq.style.display = (medio.value === 'cheque' || medio.value === 'echeq') ? 'block' : 'none' }
+  })
 }
-function cancelarAgregarCobro() { document.getElementById('form-agregar-cobro').style.display = 'none' }
+function cancelarAgregarCobro() { const c = document.getElementById('form-agregar-cobro'); c.style.display = 'none' }
+
+async function guardarCobroSplit() {
+  const items = []
+  for (const el of document.querySelectorAll('.parte-cobro')) {
+    const check = el.querySelector('.pc-check')
+    if (check && !check.checked) continue
+    const monto = parseFloat(el.querySelector('.pc-monto').value)
+    if (!monto || monto <= 0) continue
+    items.push({
+      monto, parteKey: el.dataset.parte,
+      medio: el.querySelector('.pc-medio').value,
+      foto:  el.querySelector('.pc-foto').files[0],
+      fechaCheque: el.querySelector('.pc-fecha-cheque')?.value || null
+    })
+  }
+  if (items.length === 0) { avisar('Marcá al menos una parte y poné el monto'); return }
+
+  const notaGral = document.getElementById('cobro-nota-split')?.value.trim() || ''
+  const { data: pedido } = await db.from('pedidos').select('total, monto_cobrado').eq('id', pedidoActualId).single()
+  let nuevoMonto = Number(pedido.monto_cobrado)
+  const estadoMap = { efectivo:'cobrado_efectivo', transferencia:'cobrado_transferencia', cheque:'cobrado_cheque', echeq:'cobrado_cheque' }
+
+  for (const it of items) {
+    let fotoUrl = null
+    if (it.foto) {
+      const ext = it.foto.name.split('.').pop()
+      const path = `${pedidoActualId}/${it.medio}_${Date.now()}_${it.parteKey}.${ext}`
+      const { error: upErr } = await db.storage.from('comprobantes').upload(path, it.foto, { upsert: true })
+      if (!upErr) { const { data: ud } = db.storage.from('comprobantes').getPublicUrl(path); fotoUrl = ud.publicUrl }
+    }
+    const etiqueta = it.parteKey === 'remito' ? 'Remito' : it.parteKey === 'factura' ? 'Factura' : ''
+    const nota = [etiqueta, notaGral].filter(Boolean).join(' · ') || null
+    const { error } = await db.from('cobros').insert({
+      pedido_id: pedidoActualId, vendedor_id: usuarioActual.id,
+      estado: estadoMap[it.medio] || 'cobrado_efectivo', monto: it.monto, medio_pago: it.medio,
+      foto_url: fotoUrl, nota, fecha_vencimiento_cheque: it.fechaCheque
+    })
+    if (error) { avisar('Error al registrar: ' + error.message); return }
+    nuevoMonto += it.monto
+    await registrarHistorial(pedidoActualId, 'cobro_registrado', `${labelMedio(it.medio)} por $${it.monto.toLocaleString('es-AR')}${etiqueta ? ' (' + etiqueta + ')' : ''}`)
+  }
+
+  const pagoCompleto = (Number(pedido.total) - nuevoMonto) <= 0.01
+  const estadoPedido = pagoCompleto ? 'cobrado' : (nuevoMonto > 0 ? 'parcial' : 'pendiente')
+  const upd = { monto_cobrado: nuevoMonto, estado_cobro: estadoPedido }
+  if (pagoCompleto) upd.etapa = 'cobrado'
+  await db.from('pedidos').update(upd).eq('id', pedidoActualId)
+  cancelarAgregarCobro()
+  await abrirPedido(pedidoActualId)
+}
 
 async function guardarCobro() {
   const medio  = document.getElementById('cobro-medio').value
