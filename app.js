@@ -2819,6 +2819,22 @@ function renderKanban(pedidos) {
   `).join('')
 }
 
+// N° de factura y remito del pedido, en formato corto (F 14378 · R 37387)
+function numDocsSpans(p) {
+  const corto = n => n ? n.split('-').pop().replace(/^0+/, '') : ''
+  const docs = p.documentos_pedido || []
+  const nf = docs.find(d => d.tipo && d.tipo.startsWith('factura') && d.ia_numero)?.ia_numero
+  const nr = docs.find(d => d.tipo === 'remito' && d.ia_numero)?.ia_numero
+  const partes = []
+  if (nf) partes.push(`<span style="color:var(--color-marca)"><i class="ti ti-file-invoice" style="font-size:12px" aria-hidden="true"></i> F ${corto(nf)}</span>`)
+  if (nr) partes.push(`<span style="color:var(--color-marca)"><i class="ti ti-truck-delivery" style="font-size:12px" aria-hidden="true"></i> R ${corto(nr)}</span>`)
+  return partes
+}
+function numDocsCorto(p) {
+  const partes = numDocsSpans(p)
+  return partes.length ? `<div class="kanban-card-fecha">${partes.join(' · ')}</div>` : ''
+}
+
 function renderKanbanCard(p, etapa) {
   const esCobrado = etapa.id === 'cobrado'
   return `
@@ -2826,6 +2842,7 @@ function renderKanbanCard(p, etapa) {
          onclick="abrirPedido('${p.id}')">
       <div class="kanban-card-num">#${p.numero} · ${p.clientes?.razon_social || '-'}</div>
       <div class="kanban-card-total">$${Number(p.total).toLocaleString('es-AR')}</div>
+      ${numDocsCorto(p)}
       <div class="kanban-card-fecha">
         <i class="ti ti-calendar" style="font-size:10px" aria-hidden="true"></i>
         ${formatFechaHora(p.created_at)}
@@ -4600,6 +4617,7 @@ function renderCobCard(p, hoy, esAdmin, esCobrado = false) {
         </div>
         <div class="cob-card-meta">
           <span>Pedido #${p.numero}</span>
+          ${numDocsSpans(p).join('')}
           ${venc ? `<span><i class="ti ti-calendar" style="font-size:12px" aria-hidden="true"></i> Vence: ${formatFecha(venc)}</span>` : ''}
           ${esAdmin && p.vendedor_nombre ? `<span><i class="ti ti-user" style="font-size:12px" aria-hidden="true"></i> ${p.vendedor_nombre}</span>` : ''}
         </div>
