@@ -4423,21 +4423,33 @@ async function cargarPagosPorVerificar() {
   }
 }
 
-function cambiarPestanaCobranza(cual) {
+async function cambiarPestanaCobranza(cual) {
   ;['porcobrar','verificar','pagos','deuda'].forEach(t =>
     document.getElementById('cob-pest-'+t)?.classList.toggle('activa', cual === t))
 
   const cont = document.getElementById('cob-contenido-pestana')
   if (!cont) return
 
-  // Pestañas de reporte (Pagos / Deuda) reutilizan el motor de reportes, dibujando acá
-  if (cual === 'pagos' || cual === 'deuda') {
-    _repTarget = 'cob-contenido-pestana'
-    _repTipo = (cual === 'pagos') ? 'pagos' : 'deuda'
-    if (cual === 'pagos') _pagosVista = 'pendientes'
-    _repPeriodo = 'mes'
+  // Pagos: reutiliza el motor de reportes (vista Por rendir / Rendidos)
+  if (cual === 'pagos') {
+    _repTarget = 'cob-contenido-pestana'; _repTipo = 'pagos'; _pagosVista = 'pendientes'; _repPeriodo = 'mes'
     cont.innerHTML = '<p class="vacio" style="padding:30px 20px;text-align:center">Cargando...</p>'
     cargarReporte()
+    return
+  }
+
+  // Deuda: antigüedad + cobrado por medio de pago (dos bloques)
+  if (cual === 'deuda') {
+    _repPeriodo = 'mes'
+    const { desde, hasta } = getRepRango()
+    cont.innerHTML = `
+      <div class="rep-subtitulo">DEUDA POR ANTIGÜEDAD</div>
+      <div id="cob-deuda-antig"><p class="vacio">Cargando...</p></div>
+      <div style="height:20px"></div>
+      <div class="rep-subtitulo">COBRADO POR MEDIO DE PAGO (ESTE MES)</div>
+      <div id="cob-deuda-medio"></div>`
+    _repTarget = 'cob-deuda-antig'; await reporteDeudaAntiguedad(desde, hasta)
+    _repTarget = 'cob-deuda-medio'; await reporteCobranzas(desde, hasta)
     return
   }
 
@@ -6634,7 +6646,7 @@ async function reporteCobranzas(desde, hasta) {
   _repData.push({ 'Medio de pago':'TOTAL', Monto: total })
   _repTitulo = 'Cobranzas por período'
 
-  document.getElementById('rep-contenido').innerHTML = `
+  document.getElementById(_repTarget).innerHTML = `
     <div class="rep-resumen">
       <div><div class="rep-resumen-l">Total cobrado</div><div class="rep-resumen-v">${fmtM(total)}</div></div>
       <div style="text-align:right"><div class="rep-resumen-l">Cobros</div><div class="rep-resumen-v" style="font-size:15px">${cobros?.length||0}</div></div>
