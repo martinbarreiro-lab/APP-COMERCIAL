@@ -4378,8 +4378,11 @@ function renderListaCobranza(pedidos, hoy, esAdmin) {
       <button class="ped-pestana" id="cob-pest-verificar" onclick="cambiarPestanaCobranza('verificar')">
         Por verificar <span class="ped-pest-badge" id="cob-badge-verificar" style="background:#ba7517;display:none">0</span>
       </button>` : ''}
-      <button class="ped-pestana" id="cob-pest-cobrados" onclick="cambiarPestanaCobranza('cobrados')">
-        Cobrados <span class="ped-pest-badge" style="background:#1d9e75;${cobrados.length===0?'display:none':''}">${cobrados.length}</span>
+      <button class="ped-pestana" id="cob-pest-pagos" onclick="cambiarPestanaCobranza('pagos')">
+        Pagos
+      </button>
+      <button class="ped-pestana" id="cob-pest-deuda" onclick="cambiarPestanaCobranza('deuda')">
+        Deuda
       </button>
     </div>
     <div id="cob-contenido-pestana"></div>`
@@ -4421,12 +4424,22 @@ async function cargarPagosPorVerificar() {
 }
 
 function cambiarPestanaCobranza(cual) {
-  document.getElementById('cob-pest-porcobrar')?.classList.toggle('activa', cual === 'porcobrar')
-  document.getElementById('cob-pest-verificar')?.classList.toggle('activa', cual === 'verificar')
-  document.getElementById('cob-pest-cobrados')?.classList.toggle('activa', cual === 'cobrados')
+  ;['porcobrar','verificar','pagos','deuda'].forEach(t =>
+    document.getElementById('cob-pest-'+t)?.classList.toggle('activa', cual === t))
 
   const cont = document.getElementById('cob-contenido-pestana')
   if (!cont) return
+
+  // Pestañas de reporte (Pagos / Deuda) reutilizan el motor de reportes, dibujando acá
+  if (cual === 'pagos' || cual === 'deuda') {
+    _repTarget = 'cob-contenido-pestana'
+    _repTipo = (cual === 'pagos') ? 'pagos' : 'deuda'
+    if (cual === 'pagos') _pagosVista = 'pendientes'
+    _repPeriodo = 'mes'
+    cont.innerHTML = '<p class="vacio" style="padding:30px 20px;text-align:center">Cargando...</p>'
+    cargarReporte()
+    return
+  }
 
   if (cual === 'verificar') {
     if (_pagosPorVerificar.length === 0) {
@@ -6198,9 +6211,11 @@ let _repSelNombre = 'Todos'
 let _repData    = []          // datos actuales para exportar
 let _repTitulo  = ''
 let _repSelectorCache = []
-let _pagosVista = 'pendientes'   // 'pendientes' | 'confirmados' (reporte de Pagos)
+let _pagosVista = 'pendientes'   // 'pendientes' | 'confirmados' (reporte de Pagos / rendición)
+let _repTarget = 'rep-contenido' // dónde dibuja el reporte (Reportes o Cobranza)
 
 async function cargarReportes() {
+  _repTarget = 'rep-contenido'
   _repPeriodo = 'mes'; _repTipo = 'cliente'; _repSelId = null; _repSelNombre = 'Todos'
   // El vendedor no ve el reporte de Vendedor (info de todo el equipo)
   const rolRep = await cargarRolUsuario()
@@ -6292,7 +6307,7 @@ function seleccionarRep(id, nombre) {
 }
 
 async function cargarReporte() {
-  const el = document.getElementById('rep-contenido')
+  const el = document.getElementById(_repTarget)
   el.innerHTML = '<p style="color:var(--color-text-tertiary);font-size:13px;padding:20px;text-align:center">Generando reporte...</p>'
   const { desde, hasta } = getRepRango()
 
@@ -6643,7 +6658,7 @@ function setPagosVista(v) {
 }
 
 async function confirmarIngresoPago(cobroId) {
-  if (!await confirmar('¿Confirmar el ingreso de este pago? Quedará marcado como visto por la empresa y no vuelve a aparecer en pendientes.', 'Confirmar ingreso')) return
+  if (!await confirmar('¿Marcar este pago como rendido a la empresa? Pasa a "Rendidos" y no vuelve a aparecer en "Por rendir".', 'Marcar rendido')) return
   const { error } = await db.from('cobros').update({
     confirmado_empresa: true,
     fecha_confirmado: new Date().toISOString(),
@@ -6709,9 +6724,9 @@ async function reportePagos(desde, hasta) {
     Cliente: c.pedidos?.clientes?.razon_social || '-',
     Medio: labelMedio(c.medio_pago),
     Monto: Number(c.monto||0),
-    Estado: verConfirmados ? 'Confirmado' : 'Pendiente'
+    Estado: verConfirmados ? 'Rendido' : 'No rendido'
   }))
-  _repTitulo = verConfirmados ? 'Pagos confirmados' : 'Pagos pendientes de confirmar'
+  _repTitulo = verConfirmados ? 'Pagos rendidos' : 'Pagos cobrados por rendir'
 
   const chip = (v, txt) => `<button onclick="setPagosVista('${v}')" style="flex:1;padding:8px;border-radius:8px;border:1px solid ${_pagosVista===v?'var(--color-marca)':'var(--color-border-secondary)'};background:${_pagosVista===v?'var(--color-marca)':'#fff'};color:${_pagosVista===v?'#fff':'var(--color-text-secondary)'};font-size:13px;font-weight:600;cursor:pointer">${txt}</button>`
 
@@ -6720,27 +6735,27 @@ async function reportePagos(desde, hasta) {
       <div class="rep-fila" style="align-items:center;border-bottom:none;cursor:pointer" onclick="togglePagoDetalle('${c.id}','${c.pedido_id}','${c.foto_url||''}')">
         <div class="rep-fila-info">
           <div class="rep-fila-nombre">${iconos[c.medio_pago]||'•'} ${c.pedidos?.clientes?.razon_social || '-'} <span style="color:var(--color-text-tertiary);font-weight:400">· Pedido #${c.pedidos?.numero ?? '-'}</span></div>
-          <div style="font-size:12px;color:var(--color-text-tertiary);margin-top:2px">${formatFecha(c.fecha_cobro || c.created_at)} · ${labelMedio(c.medio_pago)}${verConfirmados && c.fecha_confirmado ? ' · <i class="ti ti-check" aria-hidden="true"></i> confirmado ' + formatFecha(c.fecha_confirmado) : ''} · <span style="color:var(--color-marca)"><i class="ti ti-photo" aria-hidden="true"></i> ver comprobantes</span></div>
+          <div style="font-size:12px;color:var(--color-text-tertiary);margin-top:2px">${formatFecha(c.fecha_cobro || c.created_at)} · ${labelMedio(c.medio_pago)} · ${verConfirmados ? ('<i class="ti ti-circle-check" aria-hidden="true" style="color:#1d9e75"></i> rendido' + (c.fecha_confirmado ? ' ' + formatFecha(c.fecha_confirmado) : '')) : '<i class="ti ti-alert-circle" aria-hidden="true" style="color:#d68910"></i> cobrado · falta rendir'} · <span style="color:var(--color-marca)"><i class="ti ti-photo" aria-hidden="true"></i> ver comprobantes</span></div>
         </div>
         <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:4px">
           <div class="rep-fila-monto">${fmtM(Number(c.monto||0))}</div>
-          ${!verConfirmados && puedeConfirmar ? `<button onclick="event.stopPropagation();confirmarIngresoPago('${c.id}')" style="background:#1d9e75;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:600;cursor:pointer"><i class="ti ti-check" aria-hidden="true"></i> Confirmar ingreso</button>` : ''}
+          ${!verConfirmados && puedeConfirmar ? `<button onclick="event.stopPropagation();confirmarIngresoPago('${c.id}')" style="background:#1d9e75;color:#fff;border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:600;cursor:pointer"><i class="ti ti-check" aria-hidden="true"></i> Marcar rendido</button>` : ''}
         </div>
       </div>
       <div id="pago-det-${c.id}" data-open="0" style="padding:0 2px"></div>
     </div>`).join('')
 
-  document.getElementById('rep-contenido').innerHTML = `
+  document.getElementById(_repTarget).innerHTML = `
     <div style="display:flex;gap:8px;margin-bottom:12px">
-      ${chip('pendientes','Pendientes de confirmar')}
-      ${chip('confirmados','Confirmados')}
+      ${chip('pendientes','Por rendir')}
+      ${chip('confirmados','Rendidos')}
     </div>
     <div class="rep-resumen">
-      <div><div class="rep-resumen-l">${verConfirmados?'Total confirmado':'Total pendiente'}</div><div class="rep-resumen-v">${fmtM(total)}</div></div>
+      <div><div class="rep-resumen-l">${verConfirmados?'Total rendido':'Total por rendir'}</div><div class="rep-resumen-v">${fmtM(total)}</div></div>
       <div style="text-align:right"><div class="rep-resumen-l">Pagos</div><div class="rep-resumen-v" style="font-size:15px">${lista.length}</div></div>
     </div>
-    <div class="rep-subtitulo">${verConfirmados ? 'CONFIRMADOS EN EL PERÍODO' : 'PENDIENTES (TODOS)'}</div>
-    ${lista.length === 0 ? `<p class="vacio">${verConfirmados ? 'Sin pagos confirmados en el período' : '¡Todo confirmado! No hay pagos pendientes'}</p>` : filas}`
+    <div class="rep-subtitulo">${verConfirmados ? 'RENDIDOS EN EL PERÍODO' : 'COBRADO · FALTA RENDIR (TODOS)'}</div>
+    ${lista.length === 0 ? `<p class="vacio">${verConfirmados ? 'Sin pagos rendidos en el período' : '¡Todo rendido! No hay pagos por rendir'}</p>` : filas}`
 }
 
 // ── REPORTE PEDIDOS POR ESTADO ──
@@ -6844,7 +6859,7 @@ async function reporteDeudaAntiguedad(desde, hasta) {
   _repData.push({ Antigüedad:'TOTAL', Deuda: totalDeuda })
   _repTitulo = 'Deuda por antigüedad'
 
-  document.getElementById('rep-contenido').innerHTML = `
+  document.getElementById(_repTarget).innerHTML = `
     <div class="rep-resumen">
       <div><div class="rep-resumen-l">Deuda total pendiente</div><div class="rep-resumen-v" style="color:#e24b4a">${fmtM(totalDeuda)}</div></div>
     </div>
