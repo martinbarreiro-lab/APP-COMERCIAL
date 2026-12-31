@@ -2164,8 +2164,26 @@ async function cargarDocumentosPedido(pedidoId) {
       </div>
       <div class="doc-acciones">
         <a href="${d.archivo_url}" target="_blank" class="btn-ver"><i class="ti ti-eye" aria-hidden="true"></i> Ver</a>
+        ${(rolUsuarioActual === 'admin' || rolUsuarioActual === 'empresa') ? `<button onclick="borrarDocumentoPedido('${d.id}','${(d.archivo_url||'').replace(/'/g,"\\'")}','${labelTipoDoc(d.tipo)}')" class="btn-ver" style="color:#e24b4a;border:none;background:none;cursor:pointer"><i class="ti ti-trash" aria-hidden="true"></i> Borrar</button>` : ''}
       </div>
     </div>`).join('')
+}
+
+async function borrarDocumentoPedido(docId, archivoUrl, tipoLabel) {
+  if (!await confirmar(`¿Borrar este comprobante (${tipoLabel})? No se puede deshacer.`, 'Borrar documento')) return
+  // Intentar borrar el archivo del storage (si falla, igual borramos el registro)
+  try {
+    const marca = '/documentos/'
+    const i = (archivoUrl || '').indexOf(marca)
+    if (i >= 0) {
+      const path = archivoUrl.substring(i + marca.length)
+      await db.storage.from('documentos').remove([path])
+    }
+  } catch (e) { /* no bloquea */ }
+  const { error } = await db.from('documentos_pedido').delete().eq('id', docId)
+  if (error) { avisar('No se pudo borrar el documento'); return }
+  await registrarHistorial(pedidoActualId, 'documento_borrado', `Se borró ${tipoLabel}`)
+  await cargarDocumentosPedido(pedidoActualId)
 }
 
 async function cargarProductosPedido(pedidoId) {
