@@ -2683,7 +2683,7 @@ async function cargarPedidosTodos() {
   const esCliente = rol === 'cliente'
 
   let query = db.from('pedidos')
-    .select('id, numero, total, estado, etapa, estado_cobro, alerta_vencimiento, fecha_vencimiento_cobro, fecha_pedido, created_at, updated_at, clientes(razon_social)')
+    .select('id, numero, total, estado, etapa, estado_cobro, alerta_vencimiento, fecha_vencimiento_cobro, fecha_pedido, created_at, updated_at, clientes(razon_social), documentos_pedido(tipo, ia_numero)')
     .not('etapa', 'eq', 'cancelado')
     .order('created_at', { ascending: false })
     .limit(200)
@@ -2704,7 +2704,22 @@ async function cargarPedidosTodos() {
   if (fechaHasta) query = query.lte('fecha_pedido', fechaHasta + 'T23:59:59')
 
   const { data: todos } = await query
-  renderKanban(todos || [])
+  _pedidosTodosData = todos || []
+  aplicarBusquedaPedidos()
+}
+
+let _pedidosTodosData = []
+// Filtra la lista por N° de pedido, factura o remito
+function aplicarBusquedaPedidos() {
+  const q = (document.getElementById('buscador-pedidos')?.value || '').trim().toLowerCase()
+  let lista = _pedidosTodosData
+  if (q) {
+    lista = lista.filter(p => {
+      if (String(p.numero).toLowerCase().includes(q)) return true
+      return (p.documentos_pedido || []).some(d => (d.ia_numero || '').toLowerCase().includes(q))
+    })
+  }
+  renderKanban(lista)
 }
 
 // Pedidos pendientes de aprobación (admin/vendedor)
@@ -4304,7 +4319,7 @@ async function cargarCobranza() {
   let query = db.from('pedidos')
     .select(`id, numero, total, monto_cobrado, estado_cobro, etapa,
              fecha_vencimiento_cobro, fecha_pedido, vendedor_id,
-             clientes(id, razon_social, telefono)`)
+             clientes(id, razon_social, telefono), documentos_pedido(tipo, ia_numero)`)
     .not('etapa', 'eq', 'cancelado')
     .in('etapa', ['facturado', 'enviado', 'recibido', 'cobrado'])
     .order('fecha_vencimiento_cobro', { ascending: true, nullsFirst: false })
@@ -4390,6 +4405,7 @@ function renderListaCobranza(pedidos, hoy, esAdmin) {
 
   // Guardar para las pestañas
   _cobPendientes = pendientes
+  _cobPendientesAll = pendientes
   _cobCobrados = cobrados
   _cobHoy = hoy
   _cobEsAdmin = esAdmin
@@ -4423,8 +4439,22 @@ function renderListaCobranza(pedidos, hoy, esAdmin) {
   if (mostrarVerificar) cargarPagosPorVerificar()
 }
 
-let _cobPendientes = [], _cobCobrados = [], _cobHoy = null, _cobEsAdmin = false
+let _cobPendientes = [], _cobPendientesAll = [], _cobCobrados = [], _cobHoy = null, _cobEsAdmin = false
 let _pagosPorVerificar = []
+
+// Búsqueda por N° de pedido, factura o remito en Cobranza (filtra "Por cobrar")
+function aplicarBusquedaCobranza() {
+  const q = (document.getElementById('buscador-cobranza')?.value || '').trim().toLowerCase()
+  let lista = _cobPendientesAll
+  if (q) {
+    lista = lista.filter(p => {
+      if (String(p.numero).toLowerCase().includes(q)) return true
+      return (p.documentos_pedido || []).some(d => (d.ia_numero || '').toLowerCase().includes(q))
+    })
+  }
+  _cobPendientes = lista
+  cambiarPestanaCobranza('porcobrar')
+}
 
 // Traer los pagos informados pendientes de verificar
 async function cargarPagosPorVerificar() {
