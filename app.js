@@ -4942,6 +4942,17 @@ async function abrirDetalleCob(pedidoId) {
     <div class="info-grid">
       <div><span class="info-label">Cliente</span><span class="info-valor">${c?.razon_social || '-'}</span></div>
       <div><span class="info-label">Total</span><span class="info-valor" style="font-size:18px;font-weight:500;color:#1a3a2a">$${Number(p.total).toLocaleString('es-AR')}</span></div>
+      ${(() => {
+        const ivaTotal = Number(p.iva_total || 0), ivaRG = Number(p.iva_rg || 0)
+        const parteFac = ivaTotal > 0 ? (ivaTotal / 0.21 + ivaTotal + ivaRG) : 0
+        const parteRem = Math.max(Number(p.total) - parteFac, 0)
+        if (parteFac > 0 && parteRem > 0) {
+          return `
+      <div><span class="info-label"><i class="ti ti-cash" aria-hidden="true"></i> Efectivo (remito)</span><span class="info-valor" style="color:#1d9e75">$${Math.round(parteRem).toLocaleString('es-AR')}</span></div>
+      <div><span class="info-label"><i class="ti ti-building-bank" aria-hidden="true"></i> Transferencia (factura)</span><span class="info-valor" style="color:#0d8fd1">$${Math.round(parteFac).toLocaleString('es-AR')}</span></div>`
+        }
+        return ''
+      })()}
       <div><span class="info-label">CUIT</span><span class="info-valor">${c?.cuit || '-'}</span></div>
       <div><span class="info-label">Facturación</span><span class="info-valor">${labelFacturacion(c?.condicion_factura, c?.pct_remito, c?.pct_factura)}</span></div>
     </div>
@@ -4974,6 +4985,7 @@ async function abrirDetalleCob(pedidoId) {
         <div class="mdc-doc-item">
           <div>
             <span class="doc-tipo">${labelTipoDoc(d.tipo)}</span>
+            ${d.ia_numero ? `<span style="font-size:12px;color:var(--color-marca);font-weight:600;margin-left:4px">${d.ia_numero}</span>` : ''}
             ${badgeVerificacion(d.verificacion)}
             <div style="font-size:12px;color:var(--color-text-tertiary);margin-top:2px">${formatFechaHora(d.created_at)}</div>
           </div>
