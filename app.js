@@ -2091,6 +2091,17 @@ async function abrirPedido(id) {
     <div class="info-grid">
       <div><span class="info-label">Cliente</span><span class="info-valor">${cliente?.razon_social || '-'}</span></div>
       <div><span class="info-label">Total</span><span class="info-valor total-grande">$${Number(p.total).toLocaleString('es-AR')}</span></div>
+      ${(() => {
+        const ivaTotal = Number(p.iva_total || 0), ivaRG = Number(p.iva_rg || 0)
+        const parteFac = ivaTotal > 0 ? (ivaTotal / 0.21 + ivaTotal + ivaRG) : 0
+        const parteRem = Math.max(Number(p.total) - parteFac, 0)
+        if (parteFac > 0 && parteRem > 0) {
+          return `
+      <div><span class="info-label">Parte factura (c/IVA)</span><span class="info-valor">$${Math.round(parteFac).toLocaleString('es-AR')}</span></div>
+      <div><span class="info-label">Parte remito</span><span class="info-valor">$${Math.round(parteRem).toLocaleString('es-AR')}</span></div>`
+        }
+        return ''
+      })()}
       <div><span class="info-label">Facturación</span><span class="info-valor">${labelFacturacion(cliente?.condicion_factura, cliente?.pct_remito, cliente?.pct_factura)}</span></div>
       <div><span class="info-label">Vencimiento</span><span class="info-valor">${p.fecha_vencimiento_cobro ? formatFecha(p.fecha_vencimiento_cobro) : 'No definido'}</span></div>
       <div><span class="info-label">Estado cobro</span><span class="info-valor">${badgeCobro(p.estado_cobro)}</span></div>
