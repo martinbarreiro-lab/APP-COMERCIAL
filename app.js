@@ -2687,6 +2687,7 @@ async function abrirCobroModal(pedidoId) {
   pedidoActualId = pedidoId
   _cobroModalAbierto = true
   const modal = document.getElementById('modal-cobro-split')
+  if (modal.parentElement !== document.body) document.body.appendChild(modal)  // evitar quedar atrapado en una sección oculta
   const body  = document.getElementById('mcs-body')
   modal.style.display = 'flex'
   body.innerHTML = '<p class="vacio" style="padding:10px">Cargando...</p>'
