@@ -463,7 +463,11 @@
                 <div class="campo"><label>Bonificación producto</label><div class="input-con-sufijo"><input type="number" id="f-bonificacion" value="0" min="0" max="100" step="0.5"><span>%</span></div></div>
               </div>
               <div class="form-seccion">CONDICIONES DE PAGO</div>
-              <div class="campo"><label>Vence a los (días)</label><div class="input-con-sufijo"><input type="number" id="f-dias-vencimiento" value="7" min="0"><span>días</span></div></div>
+              <div style="display:flex;gap:10px;flex-wrap:wrap">
+                <div class="campo" style="flex:1;min-width:140px"><label>Días pago factura</label><div class="input-con-sufijo"><input type="number" id="f-dias-venc-factura" value="7" min="0"><span>días</span></div></div>
+                <div class="campo" style="flex:1;min-width:140px"><label>Días pago remito</label><div class="input-con-sufijo"><input type="number" id="f-dias-venc-remito" value="7" min="0"><span>días</span></div></div>
+              </div>
+              <input type="hidden" id="f-dias-vencimiento" value="7">
               <div class="campo"><label>Formas de pago</label><div class="checkboxes"><label class="check-label"><input type="checkbox" id="f-pago-efectivo"> Efectivo</label><label class="check-label"><input type="checkbox" id="f-pago-cheque"> Cheque</label><label class="check-label"><input type="checkbox" id="f-pago-transferencia"> Transferencia</label></div></div>
               <div class="form-seccion">OBSERVACIONES</div>
               <div class="campo"><textarea id="f-observaciones" rows="3" placeholder="Notas internas..."></textarea></div>
@@ -1009,6 +1013,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=84"></script>
+  <script src="app.js?v=85"></script>
 </body>
 </html>

@@ -1067,7 +1067,8 @@ async function abrirFichaCliente(id) {
         <div class="ficha-fila"><span>Descuento precio</span><span>${c.descuento_pct}%</span></div>
         <div class="ficha-fila"><span>Bonificación producto</span><span>${c.bonificacion_pct}%</span></div>
         <div class="form-seccion">CONDICIONES DE PAGO</div>
-        <div class="ficha-fila"><span>Vencimiento</span><span>${c.dias_vencimiento} días desde entrega</span></div>
+        <div class="ficha-fila"><span>Plazo factura</span><span>${c.dias_venc_factura ?? c.dias_vencimiento ?? 0} días</span></div>
+        <div class="ficha-fila"><span>Plazo remito</span><span>${c.dias_venc_remito ?? c.dias_vencimiento ?? 0} días</span></div>
         <div class="ficha-fila"><span>Formas de pago</span><span>${formasPago}</span></div>
         ${c.observaciones ? `<div class="form-seccion">OBSERVACIONES</div><div class="ficha-obs">${c.observaciones}</div>` : ''}
       </div>
@@ -1112,7 +1113,7 @@ function cambiarTabFicha(tab) {
 // ── ESTADO DE CUENTA DEL CLIENTE ──────────────────
 // Junta los pedidos pendientes de cobro con sus fechas de vencimiento.
 async function _datosEstadoCuenta(clienteId) {
-  const { data: cli } = await db.from('clientes').select('razon_social, cuit, telefono, dias_vencimiento').eq('id', clienteId).single()
+  const { data: cli } = await db.from('clientes').select('razon_social, cuit, telefono, dias_vencimiento, dias_venc_factura, dias_venc_remito').eq('id', clienteId).single()
   const { data: pedidos } = await db.from('pedidos')
     .select('numero, total, monto_cobrado, fecha_pedido, fecha_vencimiento_cobro, estado_cobro, etapa')
     .eq('cliente_id', clienteId)
@@ -1226,7 +1227,7 @@ async function estadoCuentaPDF() {
     <div class="box">
       <div class="fila"><span>Cliente</span><span><b>${cli?.razon_social || '-'}</b></span></div>
       <div class="fila"><span>CUIT</span><span>${cli?.cuit || '-'}</span></div>
-      <div class="fila"><span>Condición de pago</span><span>${cli?.dias_vencimiento || 0} días desde entrega</span></div>
+      <div class="fila"><span>Plazo de pago</span><span>Factura ${cli?.dias_venc_factura ?? cli?.dias_vencimiento ?? 0} días · Remito ${cli?.dias_venc_remito ?? cli?.dias_vencimiento ?? 0} días</span></div>
     </div>
     <table>
       <thead><tr><th>Pedido</th><th>Fecha</th><th>Vencimiento</th><th class="r">Pendiente</th><th class="r">Estado</th></tr></thead>
@@ -1418,6 +1419,8 @@ async function abrirFormCliente(id = null) {
     document.getElementById('f-descuento').value      = c.descuento_pct || 0
     document.getElementById('f-bonificacion').value   = c.bonificacion_pct || 0
     document.getElementById('f-dias-vencimiento').value = c.dias_vencimiento || 7
+    document.getElementById('f-dias-venc-factura').value = c.dias_venc_factura ?? c.dias_vencimiento ?? 7
+    document.getElementById('f-dias-venc-remito').value  = c.dias_venc_remito ?? c.dias_vencimiento ?? 7
     document.getElementById('f-pago-efectivo').checked      = c.pago_efectivo || false
     document.getElementById('f-pago-cheque').checked        = c.pago_cheque || false
     document.getElementById('f-pago-transferencia').checked = c.pago_transferencia || false
@@ -1439,6 +1442,8 @@ async function abrirFormCliente(id = null) {
     document.getElementById('f-descuento').value = 0
     document.getElementById('f-bonificacion').value = 0
     document.getElementById('f-dias-vencimiento').value = 7
+    document.getElementById('f-dias-venc-factura').value = 7
+    document.getElementById('f-dias-venc-remito').value = 7
     document.getElementById('f-pago-efectivo').checked = false
     document.getElementById('f-pago-cheque').checked   = false
     document.getElementById('f-pago-transferencia').checked = false
@@ -1486,7 +1491,9 @@ async function guardarCliente() {
     alicuota_iva: parseFloat(document.getElementById('f-alicuota-iva').value) || 21,
     descuento_pct: parseFloat(document.getElementById('f-descuento').value) || 0,
     bonificacion_pct: parseFloat(document.getElementById('f-bonificacion').value) || 0,
-    dias_vencimiento: parseInt(document.getElementById('f-dias-vencimiento').value) || 7,
+    dias_venc_factura: parseInt(document.getElementById('f-dias-venc-factura').value) || 0,
+    dias_venc_remito: parseInt(document.getElementById('f-dias-venc-remito').value) || 0,
+    dias_vencimiento: parseInt(document.getElementById('f-dias-venc-remito').value) || 7,
     pago_efectivo: document.getElementById('f-pago-efectivo').checked,
     pago_cheque: document.getElementById('f-pago-cheque').checked,
     pago_transferencia: document.getElementById('f-pago-transferencia').checked,
@@ -2154,7 +2161,13 @@ async function cargarDocumentosPedido(pedidoId) {
     .eq('pedido_id', pedidoId).order('created_at', { ascending: false })
   const el = document.getElementById('lista-documentos-pedido')
   if (!docs || docs.length === 0) { el.innerHTML = '<p class="vacio">Sin documentos subidos</p>'; return }
-  el.innerHTML = docs.map(d => `
+  const venc = await vencimientosPorParte(pedidoId)
+  const bannerVenc = (venc.factura || venc.remito) ? `
+    <div style="background:var(--color-fondo-secundario);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:13px;display:flex;gap:18px;flex-wrap:wrap">
+      ${venc.factura ? `<span><i class="ti ti-file-invoice" aria-hidden="true"></i> <b>Vence factura:</b> ${formatFecha(venc.factura)}</span>` : ''}
+      ${venc.remito ? `<span><i class="ti ti-truck-delivery" aria-hidden="true"></i> <b>Vence remito:</b> ${formatFecha(venc.remito)}</span>` : ''}
+    </div>` : ''
+  el.innerHTML = bannerVenc + docs.map(d => `
     <div class="doc-item">
       <div class="doc-info">
         <span class="doc-tipo">${labelTipoDoc(d.tipo)}</span>
@@ -2521,31 +2534,47 @@ async function subirDocumento() {
     pedido_id: pedidoActualId, tipo, archivo_url: urlData.publicUrl,
     archivo_tipo: archivo.type === 'application/pdf' ? 'pdf' : 'imagen',
     nota: nota || null, subido_por: usuarioActual.id, verificacion: 'pendiente',
-    created_at: fechaDocISO
+    fecha_documento: fechaDoc, created_at: fechaDocISO
   }
   await db.from('documentos_pedido').insert(docData)
 
-  // El vencimiento del cobro se cuenta desde la fecha del documento (remito o
-  // factura) + los días de vencimiento del cliente. Si hay factura, manda la
-  // factura: un remito no pisa el vencimiento cuando ya se cargó una factura.
-  const { data: ped } = await db.from('pedidos').select('clientes(dias_vencimiento)').eq('id', pedidoActualId).single()
-  const dias = Number(ped?.clientes?.dias_vencimiento) || 0
-  if (dias > 0) {
-    let aplicar = true
-    if (tipo === 'remito') {
-      const { data: facturas } = await db.from('documentos_pedido')
-        .select('id').eq('pedido_id', pedidoActualId).like('tipo', 'factura%').limit(1)
-      if (facturas && facturas.length > 0) aplicar = false
-    }
-    if (aplicar) {
-      const nuevoVenc = new Date(new Date(fechaDoc + 'T12:00:00').getTime() + dias * 86400000).toISOString().split('T')[0]
-      await db.from('pedidos').update({ fecha_vencimiento_cobro: nuevoVenc }).eq('id', pedidoActualId)
-    }
-  }
+  // Vencimiento por parte: la factura vence a los "días factura" desde la fecha
+  // de la factura; el remito a los "días remito" desde la fecha del remito. El
+  // vencimiento del pedido es el más próximo de las partes cargadas.
+  await recalcularVencimientoPedido(pedidoActualId)
 
   await registrarHistorial(pedidoActualId, 'documento_subido', `Se subió ${labelTipoDoc(tipo)}`, fechaDocISO)
   cancelarSubirDocumento()
   await abrirPedido(pedidoActualId)
+}
+
+// Devuelve el vencimiento de cada parte del pedido: { factura, remito } (fechas 'YYYY-MM-DD' o null)
+async function vencimientosPorParte(pedidoId) {
+  const { data: ped } = await db.from('pedidos')
+    .select('clientes(dias_venc_factura, dias_venc_remito, dias_vencimiento)').eq('id', pedidoId).single()
+  const cli = ped?.clientes || {}
+  const diasFac = Number(cli.dias_venc_factura ?? cli.dias_vencimiento) || 0
+  const diasRem = Number(cli.dias_venc_remito ?? cli.dias_vencimiento) || 0
+  const { data: docs } = await db.from('documentos_pedido')
+    .select('tipo, fecha_documento').eq('pedido_id', pedidoId)
+  let vf = null, vr = null
+  for (const d of (docs || [])) {
+    if (!d.fecha_documento) continue
+    const esFac = d.tipo && d.tipo.startsWith('factura')
+    const dias = esFac ? diasFac : diasRem
+    if (dias <= 0) continue
+    const v = new Date(new Date(d.fecha_documento + 'T12:00:00').getTime() + dias * 86400000).toISOString().split('T')[0]
+    if (esFac) { if (!vf || v < vf) vf = v } else { if (!vr || v < vr) vr = v }
+  }
+  return { factura: vf, remito: vr }
+}
+
+// Recalcula el vencimiento del pedido = el más próximo de sus partes
+async function recalcularVencimientoPedido(pedidoId) {
+  const { factura, remito } = await vencimientosPorParte(pedidoId)
+  const candidatos = [factura, remito].filter(Boolean).sort()
+  if (candidatos.length === 0) return
+  await db.from('pedidos').update({ fecha_vencimiento_cobro: candidatos[0] }).eq('id', pedidoId)
 }
 
 function abrirAgregarCobro() {
