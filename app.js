@@ -634,6 +634,34 @@ async function cargarDashboard() {
   const objetivosLista = await calcularObjetivosDashboard(rol)
   const objetivosHTML  = renderObjetivosDashboard(objetivosLista, rol)
 
+  // ── Qué hacer hoy (acciones) ─────────────────────
+  let qSinRendir = db.from('cobros').select('monto').eq('confirmado_empresa', false)
+  if (!esAdmin) qSinRendir = qSinRendir.eq('vendedor_id', usuarioActual.id)
+  const { data: sinRendirData } = await qSinRendir
+  const sinRendirMonto  = (sinRendirData || []).reduce((s, c) => s + Number(c.monto || 0), 0)
+  const sinRendirCount  = (sinRendirData || []).length
+  const vencidoMonto    = (vencidos || []).reduce((s, p) => s + (Number(p.total) - Number(p.monto_cobrado || 0)), 0)
+  const porVencerMonto  = (porVencer || []).reduce((s, p) => s + (Number(p.total) - Number(p.monto_cobrado || 0)), 0)
+
+  const _accion = (cond, color, icon, titulo, valor, sub, onclick) => cond ? `
+    <div onclick="${onclick}" style="background:#fff;border:1px solid var(--color-border-tertiary);border-left:4px solid ${color};border-radius:12px;padding:14px;cursor:pointer;display:flex;flex-direction:column;gap:2px">
+      <div style="display:flex;align-items:center;gap:7px;color:${color};font-weight:600;font-size:13px"><i class="ti ${icon}" aria-hidden="true"></i> ${titulo}</div>
+      <div style="font-size:20px;font-weight:700;line-height:1.1">${valor}</div>
+      <div style="font-size:12px;color:var(--color-text-tertiary)">${sub}</div>
+    </div>` : ''
+
+  const _accionesArr = [
+    _accion((vencidos || []).length > 0, '#e24b4a', 'ti-alert-triangle', 'Vencidos — cobrar ya', fmtM(vencidoMonto), `${(vencidos || []).length} pedido${(vencidos || []).length !== 1 ? 's' : ''}`, "irACobranza('vencido')"),
+    _accion((porVencer || []).length > 0, '#d68910', 'ti-clock', 'Vencen esta semana', fmtM(porVencerMonto), `${(porVencer || []).length} pedido${(porVencer || []).length !== 1 ? 's' : ''}`, "irACobranza('pendiente')"),
+    _accion(sinRendirCount > 0, '#0d8fd1', 'ti-cash', 'Cobrado sin rendir', fmtM(sinRendirMonto), `${sinRendirCount} pago${sinRendirCount !== 1 ? 's' : ''} para rendir`, "irAPagosPorRendir()"),
+    _accion((atascados || []).length > 0, '#7a5bd6', 'ti-player-pause', 'Pedidos trabados', `${(atascados || []).length}`, 'facturados hace +3 días', "mostrarSeccion('pedidos')")
+  ].filter(Boolean)
+
+  const quehacerHTML = `
+    <div style="font-size:11px;font-weight:700;color:var(--color-marca-oscuro);text-transform:uppercase;letter-spacing:.05em;margin:4px 0 10px;display:flex;align-items:center;gap:6px"><i class="ti ti-checklist" aria-hidden="true"></i> Qué hacer hoy</div>
+    ${_accionesArr.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:22px">${_accionesArr.join('')}</div>`
+      : `<div style="background:#e1f5ee;border-radius:12px;padding:16px;margin-bottom:22px;color:#085041;font-size:14px;display:flex;align-items:center;gap:8px"><i class="ti ti-circle-check" aria-hidden="true"></i> ¡Todo al día! No hay nada urgente para hoy.</div>`}`
+
   // ── Render ───────────────────────────────────────
   document.getElementById('dash-root').innerHTML = `
     <div style="margin-bottom:6px">
@@ -643,6 +671,8 @@ async function cargarDashboard() {
       <h2 style="margin:0;font-size:18px;font-weight:500">Dashboard</h2>
       <span style="font-size:12px;color:var(--color-text-tertiary);text-transform:capitalize">${nombreMes}</span>
     </div>
+
+    ${quehacerHTML}
 
     ${alertasHTML}
 
@@ -4461,7 +4491,8 @@ function renderListaCobranza(pedidos, hoy, esAdmin) {
     <div id="cob-contenido-pestana"></div>`
 
   el.innerHTML = html
-  cambiarPestanaCobranza('porcobrar')
+  cambiarPestanaCobranza(_cobPestanaInicial || 'porcobrar')
+  _cobPestanaInicial = null
 
   // Cargar pagos por verificar en segundo plano (para el badge)
   if (mostrarVerificar) cargarPagosPorVerificar()
@@ -4469,6 +4500,18 @@ function renderListaCobranza(pedidos, hoy, esAdmin) {
 
 let _cobPendientes = [], _cobPendientesAll = [], _cobCobrados = [], _cobHoy = null, _cobEsAdmin = false
 let _pagosPorVerificar = []
+
+// Accesos directos desde el Dashboard ("Qué hacer hoy")
+let _cobPestanaInicial = null
+function irACobranza(estado) {
+  if (estado) _cobEstado = estado
+  _cobPestanaInicial = 'porcobrar'
+  mostrarSeccion('cobranza')
+}
+function irAPagosPorRendir() {
+  _cobPestanaInicial = 'pagos'
+  mostrarSeccion('cobranza')
+}
 
 // Búsqueda por N° de pedido, factura o remito en Cobranza (filtra "Por cobrar")
 function aplicarBusquedaCobranza() {
